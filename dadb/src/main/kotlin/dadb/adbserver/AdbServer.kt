@@ -72,17 +72,29 @@ object AdbServer {
             send(socket, "host:devices")
             readString(DataInputStream(socket.getInputStream()))
         }
-        return output.lines()
-            .filter { it.isNotBlank() }
-            .mapNotNull {
-                val parts = it.split("\t")
-                if (parts.size != 2) {
+        return connectOnlineDevices(output) { serial ->
+            createDadb(adbServerHost, adbServerPort, "host:transport:$serial")
+        }
+    }
+
+    internal fun <T> connectOnlineDevices(
+        output: String,
+        connect: (String) -> T,
+    ): List<T> {
+        return output.lineSequence()
+            .mapNotNull { line ->
+                val parts = line.split("\t", limit = 2)
+                if (parts.size != 2 || parts[1] != "device") {
+                    return@mapNotNull null
+                }
+
+                try {
+                    connect(parts[0])
+                } catch (_: IOException) {
                     null
-                } else {
-                    parts[0]
                 }
             }
-            .map { createDadb(adbServerHost, adbServerPort, "host:transport:${it}") }
+            .toList()
     }
 
     internal fun readString(inputStream: DataInputStream): String {
