@@ -15,11 +15,29 @@ import java.nio.charset.StandardCharsets
 object AdbServer {
 
     /**
-     * Default adb server port. Mirrors the adb CLI, which honors ANDROID_ADB_SERVER_PORT and
-     * otherwise falls back to 5037.
+     * The adb server port used when ANDROID_ADB_SERVER_PORT is not set.
+     */
+    const val STANDARD_ADB_SERVER_PORT = 5037
+
+    /**
+     * Default adb server port, honouring ANDROID_ADB_SERVER_PORT like the adb CLI does.
+     *
+     * Throws [IllegalArgumentException] if the variable holds something that is not a valid port,
+     * rather than silently falling back to [STANDARD_ADB_SERVER_PORT].
      */
     @JvmStatic
-    val DEFAULT_ADB_SERVER_PORT: Int = System.getenv("ANDROID_ADB_SERVER_PORT")?.toIntOrNull() ?: 5037
+    val DEFAULT_ADB_SERVER_PORT: Int
+        get() = resolveAdbServerPort(System.getenv("ANDROID_ADB_SERVER_PORT"))
+
+    internal fun resolveAdbServerPort(raw: String?): Int {
+        val trimmed = raw?.trim()
+        if (trimmed.isNullOrEmpty()) return STANDARD_ADB_SERVER_PORT
+        val port = trimmed.toIntOrNull()
+        require(port != null && port in 1..65535) {
+            "ANDROID_ADB_SERVER_PORT must be a port in 1..65535: got \"$raw\""
+        }
+        return port
+    }
 
     /**
      * Experimental API
