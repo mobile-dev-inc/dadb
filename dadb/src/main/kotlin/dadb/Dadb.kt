@@ -240,6 +240,29 @@ interface Dadb : AutoCloseable {
         private const val MIN_EMULATOR_PORT = 5555
         private const val MAX_EMULATOR_PORT = 5683
 
+        /**
+         * Upper bound of the emulator port scan, honouring ADB_LOCAL_TRANSPORT_MAX_PORT like the
+         * adb client does. adb ignores invalid values here rather than failing, and a bound below
+         * [MIN_EMULATOR_PORT] disables the scan.
+         */
+        internal fun resolveMaxEmulatorPort(raw: String?): Int {
+            val trimmed = raw?.trim()
+            if (trimmed.isNullOrEmpty()) return MAX_EMULATOR_PORT
+            val port = trimmed.toIntOrNull()
+            if (port == null || port !in 0..65535) return MAX_EMULATOR_PORT
+            return port
+        }
+
+        private fun isLoopbackHost(host: String) =
+            host == "localhost" || host == "127.0.0.1" || host == "::1"
+
+        /**
+         * Whether the emulator scan should run. Scanning bypasses the adb server entirely, so it is
+         * skipped when a non-default local server was explicitly asked for.
+         */
+        internal fun shouldScanForEmulators(host: String, adbServerPort: Int) =
+            !isLoopbackHost(host) || adbServerPort == AdbServer.STANDARD_ADB_SERVER_PORT
+
         @JvmStatic
         @JvmOverloads
         fun create(host: String, port: Int, keyPair: AdbKeyPair? = AdbKeyPair.readDefault(), connectTimeout: Int = 0, socketTimeout: Int = 0, keepAlive: Boolean = false): Dadb = DadbImpl(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
@@ -256,7 +279,10 @@ interface Dadb : AutoCloseable {
             val dadbs = AdbServer.listDadbs(adbServerHost = host)
             if (dadbs.isNotEmpty()) return dadbs
 
-            return (MIN_EMULATOR_PORT .. MAX_EMULATOR_PORT).mapNotNull { port ->
+            if (!shouldScanForEmulators(host, AdbServer.DEFAULT_ADB_SERVER_PORT)) return emptyList()
+
+            val maxEmulatorPort = resolveMaxEmulatorPort(System.getenv("ADB_LOCAL_TRANSPORT_MAX_PORT"))
+            return (MIN_EMULATOR_PORT .. maxEmulatorPort).mapNotNull { port ->
                 val dadb = create(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
                 val response = try {
                     dadb.shell("echo success").allOutput

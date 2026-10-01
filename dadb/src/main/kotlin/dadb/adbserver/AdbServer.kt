@@ -15,6 +15,31 @@ import java.nio.charset.StandardCharsets
 object AdbServer {
 
     /**
+     * The adb server port used when ANDROID_ADB_SERVER_PORT is not set.
+     */
+    const val STANDARD_ADB_SERVER_PORT = 5037
+
+    /**
+     * Default adb server port, honouring ANDROID_ADB_SERVER_PORT like the adb CLI does.
+     *
+     * Throws [IllegalArgumentException] if the variable holds something that is not a valid port,
+     * rather than silently falling back to [STANDARD_ADB_SERVER_PORT].
+     */
+    @JvmStatic
+    val DEFAULT_ADB_SERVER_PORT: Int
+        get() = resolveAdbServerPort(System.getenv("ANDROID_ADB_SERVER_PORT"))
+
+    internal fun resolveAdbServerPort(raw: String?): Int {
+        val trimmed = raw?.trim()
+        if (trimmed.isNullOrEmpty()) return STANDARD_ADB_SERVER_PORT
+        val port = trimmed.toIntOrNull()
+        require(port != null && port in 1..65535) {
+            "ANDROID_ADB_SERVER_PORT must be a port in 1..65535: got \"$raw\""
+        }
+        return port
+    }
+
+    /**
      * Experimental API
      *
      * Possible deviceQuery values:
@@ -45,7 +70,7 @@ object AdbServer {
     @JvmOverloads
     fun createDadb(
         adbServerHost: String = "localhost",
-        adbServerPort: Int = 5037,
+        adbServerPort: Int = DEFAULT_ADB_SERVER_PORT,
         deviceQuery: String = "host:transport-any",
         connectTimeout: Int = 0,
         socketTimeout: Int = 0
@@ -63,7 +88,7 @@ object AdbServer {
     @JvmOverloads
     fun listDadbs(
         adbServerHost: String = "localhost",
-        adbServerPort: Int = 5037,
+        adbServerPort: Int = DEFAULT_ADB_SERVER_PORT,
     ): List<Dadb> {
         if (!AdbBinary.tryStartServer(adbServerHost, adbServerPort)) {
             return emptyList()
