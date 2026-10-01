@@ -253,6 +253,16 @@ interface Dadb : AutoCloseable {
             return port
         }
 
+        private fun isLoopbackHost(host: String) =
+            host == "localhost" || host == "127.0.0.1" || host == "::1"
+
+        /**
+         * Whether the emulator scan should run. Scanning bypasses the adb server entirely, so it is
+         * skipped when a non-default local server was explicitly asked for.
+         */
+        internal fun shouldScanForEmulators(host: String, adbServerPort: Int) =
+            !isLoopbackHost(host) || adbServerPort == AdbServer.STANDARD_ADB_SERVER_PORT
+
         @JvmStatic
         @JvmOverloads
         fun create(host: String, port: Int, keyPair: AdbKeyPair? = AdbKeyPair.readDefault(), connectTimeout: Int = 0, socketTimeout: Int = 0, keepAlive: Boolean = false): Dadb = DadbImpl(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
@@ -268,6 +278,8 @@ interface Dadb : AutoCloseable {
         fun list(host: String = "localhost", keyPair: AdbKeyPair? = AdbKeyPair.readDefault(), connectTimeout: Int = 0, socketTimeout: Int = 0, keepAlive: Boolean = false): List<Dadb> {
             val dadbs = AdbServer.listDadbs(adbServerHost = host)
             if (dadbs.isNotEmpty()) return dadbs
+
+            if (!shouldScanForEmulators(host, AdbServer.DEFAULT_ADB_SERVER_PORT)) return emptyList()
 
             val maxEmulatorPort = resolveMaxEmulatorPort(System.getenv("ADB_LOCAL_TRANSPORT_MAX_PORT"))
             return (MIN_EMULATOR_PORT .. maxEmulatorPort).mapNotNull { port ->
