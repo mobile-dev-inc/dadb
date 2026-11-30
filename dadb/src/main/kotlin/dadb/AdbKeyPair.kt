@@ -23,6 +23,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
+import java.security.interfaces.RSAPrivateCrtKey
 import java.security.interfaces.RSAPublicKey
 import java.util.*
 import javax.crypto.Cipher
@@ -45,6 +46,9 @@ class AdbKeyPair(
         private const val KEY_LENGTH_BITS = 2048
         private const val KEY_LENGTH_BYTES = KEY_LENGTH_BITS / 8
         private const val KEY_LENGTH_WORDS = KEY_LENGTH_BYTES / 4
+
+        /** Comment field appended to the public key (adbd ignores it after the space). */
+        private const val KEY_COMMENT = "unknown@unknown"
 
         private val SIGNATURE_PADDING = ubyteArrayOf(
             0x00u, 0x01u, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu,
@@ -93,6 +97,26 @@ class AdbKeyPair(
             return AdbKeyPair(privateKey, publicKeyBytes)
         }
 
+        /**
+         * Restore a key pair from a PEM-encoded private key, deriving the public key from it.
+         * The private key is the single source of truth, which avoids the "public and private
+         * key files belong to different key pairs" issue that makes adbd prompt for
+         * authorization repeatedly. The returned [AdbKeyPair] already carries the public key in
+         * ADB wire format (base64(RSAPublicKey struct) + comment + '\0'), so the
+         * AUTH_RSA_PUBLIC step needs no separate public key file.
+         */
+        @JvmStatic
+        fun fromPrivatePem(privateKeyPem: String): AdbKeyPair {
+            val privateKey = PKCS8.parse(privateKeyPem.toByteArray(Charsets.UTF_8))
+            if (privateKey !is RSAPrivateCrtKey) {
+                throw IllegalArgumentException("Not a CRT RSA private key")
+            }
+            val body = Base64.getEncoder()
+                    .encodeToString(convertRsaPublicKeyToAdbFormat(privateKey.modulus, privateKey.publicExponent))
+            val publicKeyBytes = "$body $KEY_COMMENT\u0000".toByteArray(Charsets.UTF_8)
+            return AdbKeyPair(privateKey, publicKeyBytes)
+        }
+
         @JvmStatic
         fun generate(privateKeyFile: File, publicKeyFile: File) {
             val keyPair = KeyPairGenerator.getInstance("RSA").let {
@@ -126,8 +150,11 @@ class AdbKeyPair(
         }
 
         // https://github.com/cgutman/AdbLib/blob/d6937951eb98557c76ee2081e383d50886ce109a/src/com/cgutman/adblib/AdbCrypto.java#L83-L137
+        private fun convertRsaPublicKeyToAdbFormat(pubkey: RSAPublicKey): ByteArray =
+                convertRsaPublicKeyToAdbFormat(pubkey.modulus, pubkey.publicExponent)
+
         @Suppress("JoinDeclarationAndAssignment")
-        private fun convertRsaPublicKeyToAdbFormat(pubkey: RSAPublicKey): ByteArray {
+        private fun convertRsaPublicKeyToAdbFormat(modulus: BigInteger, publicExponent: BigInteger): ByteArray {
             /*
              * ADB literally just saves the RSAPublicKey struct to a file.
              *
@@ -148,7 +175,7 @@ class AdbKeyPair(
             var n: BigInteger
             val n0inv: BigInteger
             r32 = BigInteger.ZERO.setBit(32)
-            n = pubkey.modulus
+            n = modulus
             r = BigInteger.ZERO.setBit(KEY_LENGTH_WORDS * 32)
             rr = r.modPow(BigInteger.valueOf(2), n)
             rem = n.remainder(r32)
@@ -173,7 +200,7 @@ class AdbKeyPair(
             bbuf.putInt(n0inv.negate().toInt())
             for (i in myN) bbuf.putInt(i)
             for (i in myRr) bbuf.putInt(i)
-            bbuf.putInt(pubkey.publicExponent.toInt())
+            bbuf.putInt(publicExponent.toInt())
             return bbuf.array()
         }
     }
