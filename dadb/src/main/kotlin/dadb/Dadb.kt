@@ -237,12 +237,55 @@ interface Dadb : AutoCloseable {
 
     companion object {
 
+        /** adbd feature name: when enabled, WRTE OKAY responses may be delayed/batched. */
+        const val FEATURE_DELAYED_ACK = "delayed_ack"
+
         private const val MIN_EMULATOR_PORT = 5555
         private const val MAX_EMULATOR_PORT = 5683
 
         @JvmStatic
         @JvmOverloads
         fun create(host: String, port: Int, keyPair: AdbKeyPair? = AdbKeyPair.readDefault(), connectTimeout: Int = 0, socketTimeout: Int = 0, keepAlive: Boolean = false): Dadb = DadbImpl(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
+
+        /** Features declared by the client in CNXN (shared by PRIMARY/STREAMING; only delayed_ack differs). */
+        private val CLIENT_FEATURES = listOf("shell_v2", "cmd", "stat_v2", "abb_exec")
+
+        /**
+         * Build the client feature set declared in the CNXN handshake.
+         * When [withDelayedAck] is true, `delayed_ack` is added: on adbd versions that support
+         * it, WRTE OKAY responses can be batched, removing head-of-line blocking on a dedicated
+         * streaming connection.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun connectFeatures(withDelayedAck: Boolean = false): Set<String> {
+            val features = LinkedHashSet<String>(CLIENT_FEATURES)
+            if (withDelayedAck) features.add(FEATURE_DELAYED_ACK)
+            return features
+        }
+
+        /** Same as [create], but allows customizing CNXN features and the declared maxData. */
+        @JvmStatic
+        @JvmOverloads
+        fun createWithFeatures(
+                host: String,
+                port: Int,
+                keyPair: AdbKeyPair? = null,
+                connectTimeout: Int = 0,
+                socketTimeout: Int = 0,
+                keepAlive: Boolean = false,
+                clientFeatures: Set<String> = emptySet(),
+                connectMaxData: Int = Constants.CONNECT_MAXDATA,
+        ): Dadb = DadbImpl(
+                host,
+                port,
+                keyPair,
+                connectTimeout,
+                socketTimeout,
+                keepAlive = keepAlive,
+                clientFeatures = clientFeatures,
+                connectMaxData = connectMaxData,
+        )
 
         @JvmStatic
         @JvmOverloads

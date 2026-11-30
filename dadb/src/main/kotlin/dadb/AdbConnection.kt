@@ -108,19 +108,35 @@ internal class AdbConnection internal constructor(
 
         // writeTimeoutMillis is internal-only (tests inject a short value); it is NOT exposed on the
         // public Dadb.create API, which always uses WRITE_TIMEOUT_MILLIS.
-        fun connect(socket: Socket, keyPair: AdbKeyPair? = null, writeTimeoutMillis: Long = WRITE_TIMEOUT_MILLIS): AdbConnection {
+        //
+        // clientFeatures/connectMaxData let callers customize the CNXN handshake. The default
+        // (empty features) keeps the upstream banner "host::\0" unchanged.
+        fun connect(
+                socket: Socket,
+                keyPair: AdbKeyPair? = null,
+                writeTimeoutMillis: Long = WRITE_TIMEOUT_MILLIS,
+                clientFeatures: Set<String> = emptySet(),
+                connectMaxData: Int = Constants.CONNECT_MAXDATA,
+        ): AdbConnection {
             val source = socket.source()
             val sink = socket.sink()
             sink.timeout().timeout(writeTimeoutMillis, TimeUnit.MILLISECONDS)
-            return connect(source, sink, keyPair, socket)
+            return connect(source, sink, keyPair, socket, clientFeatures, connectMaxData)
         }
 
-        internal fun connect(source: Source, sink: Sink, keyPair: AdbKeyPair? = null, closeable: Closeable? = null): AdbConnection {
+        internal fun connect(
+                source: Source,
+                sink: Sink,
+                keyPair: AdbKeyPair? = null,
+                closeable: Closeable? = null,
+                clientFeatures: Set<String> = emptySet(),
+                connectMaxData: Int = Constants.CONNECT_MAXDATA,
+        ): AdbConnection {
             val adbReader = AdbReader(source)
             val adbWriter = AdbWriter(sink)
 
             try {
-                return connect(adbReader, adbWriter, keyPair, closeable)
+                return connect(adbReader, adbWriter, keyPair, closeable, clientFeatures, connectMaxData)
             } catch (e: AdbException) {
                 adbReader.close()
                 adbWriter.close()
@@ -136,8 +152,15 @@ internal class AdbConnection internal constructor(
             }
         }
 
-        private fun connect(adbReader: AdbReader, adbWriter: AdbWriter, keyPair: AdbKeyPair?, closeable: Closeable?): AdbConnection {
-            adbWriter.writeConnect()
+        private fun connect(
+                adbReader: AdbReader,
+                adbWriter: AdbWriter,
+                keyPair: AdbKeyPair?,
+                closeable: Closeable?,
+                clientFeatures: Set<String>,
+                connectMaxData: Int,
+        ): AdbConnection {
+            adbWriter.writeConnect(clientFeatures, connectMaxData)
 
             var message = adbReader.readMessage()
 

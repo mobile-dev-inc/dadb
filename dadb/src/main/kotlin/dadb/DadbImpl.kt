@@ -33,6 +33,10 @@ internal class DadbImpl @Throws(IllegalArgumentException::class) constructor(
         private val keepAlive: Boolean = false,
         // Internal-only: tests inject a short write timeout. Not exposed on the public Dadb.create API.
         private val writeTimeoutMillis: Long = AdbConnection.WRITE_TIMEOUT_MILLIS,
+        // Client features declared to adbd in the CNXN handshake (e.g. delayed_ack).
+        private val clientFeatures: Set<String> = emptySet(),
+        // Maximum payload declared in the CNXN handshake (a conservative value may be used for USB).
+        private val connectMaxData: Int = Constants.CONNECT_MAXDATA,
 ) : Dadb {
 
     init {
@@ -98,7 +102,7 @@ internal class DadbImpl @Throws(IllegalArgumentException::class) constructor(
         if (keepAlive) {
             socket.keepAlive = true
         }
-        val adbConnection = AdbConnection.connect(socket, keyPair, writeTimeoutMillis)
+        val adbConnection = AdbConnection.connect(socket, keyPair, writeTimeoutMillis, clientFeatures, connectMaxData)
         return adbConnection to socket
     }
 }

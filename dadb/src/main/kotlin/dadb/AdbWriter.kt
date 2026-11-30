@@ -27,14 +27,26 @@ internal class AdbWriter(sink: Sink) : AutoCloseable {
 
     private val bufferedSink = sink.buffer()
 
-    fun writeConnect() = write(
-            Constants.CMD_CNXN,
-            Constants.CONNECT_VERSION,
-            Constants.CONNECT_MAXDATA,
-            Constants.CONNECT_PAYLOAD,
-            0,
-            Constants.CONNECT_PAYLOAD.size
-    )
+    /**
+     * Send the CNXN handshake.
+     * @param clientFeatures features declared by the client (e.g. shell_v2 / delayed_ack).
+     * When empty, the payload stays "host::\0" for compatibility with adbd.
+     * @param maxData maximum payload the client can receive, as declared to adbd.
+     */
+    fun writeConnect(
+            clientFeatures: Set<String> = emptySet(),
+            maxData: Int = Constants.CONNECT_MAXDATA
+    ) {
+        val payload = connectPayload(clientFeatures)
+        write(
+                Constants.CMD_CNXN,
+                Constants.CONNECT_VERSION,
+                maxData,
+                payload,
+                0,
+                payload.size
+        )
+    }
 
     fun writeAuth(authType: Int, authPayload: ByteArray) = write(
             Constants.CMD_AUTH,
@@ -109,6 +121,19 @@ internal class AdbWriter(sink: Sink) : AutoCloseable {
     }
 
     companion object {
+
+        /**
+         * Build the CNXN banner: `host::features=f1,f2\0`.
+         * Matches the adb client format: features are the last segment, without a trailing
+         * semicolon; when empty, fall back to the fixed upstream "host::\0".
+         */
+        private fun connectPayload(clientFeatures: Set<String>): ByteArray {
+            if (clientFeatures.isEmpty()) return Constants.CONNECT_PAYLOAD
+            val builder = StringBuilder("host::features=")
+            builder.append(clientFeatures.joinToString(","))
+            builder.append('\u0000')
+            return builder.toString().toByteArray(Charsets.UTF_8)
+        }
 
         private fun payloadChecksum(payload: ByteArray): Int {
             var checksum = 0
