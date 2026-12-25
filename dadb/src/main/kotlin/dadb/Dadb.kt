@@ -239,6 +239,7 @@ interface Dadb : AutoCloseable {
 
         private const val MIN_EMULATOR_PORT = 5555
         private const val MAX_EMULATOR_PORT = 5683
+        private const val DISCOVERY_PROBE_TIMEOUT_MS = 500
 
         @JvmStatic
         @JvmOverloads
@@ -256,15 +257,22 @@ interface Dadb : AutoCloseable {
             val dadbs = AdbServer.listDadbs(adbServerHost = host)
             if (dadbs.isNotEmpty()) return dadbs
 
+            // A port can accept the TCP connection and never answer; bound each probe
+            // so one silent listener cannot wedge the whole scan.
+            val probeTimeout = if (socketTimeout > 0) socketTimeout else DISCOVERY_PROBE_TIMEOUT_MS
+
             return (MIN_EMULATOR_PORT .. MAX_EMULATOR_PORT).mapNotNull { port ->
-                val dadb = create(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
+                val dadb = create(host, port, keyPair, connectTimeout, probeTimeout, keepAlive = keepAlive)
                 val response = try {
                     dadb.shell("echo success").allOutput
                 } catch (ignore : Throwable) {
                     null
+                } finally {
+                    dadb.close()
                 }
                 if (response == "success\n") {
-                    dadb
+                    // The probe timeout must not leak into the caller's read timeout.
+                    create(host, port, keyPair, connectTimeout, socketTimeout, keepAlive = keepAlive)
                 } else {
                     null
                 }
