@@ -169,14 +169,20 @@ internal class AdbConnection internal constructor(
         }
 
         // ie: "device::ro.product.name=sdk_gphone_x86;ro.product.model=Android SDK built for x86;ro.product.device=generic_x86;features=fixed_push_symlink_timestamp,apex,fixed_push_mkdir,stat_v2,abb_exec,cmd,abb,shell_v2"
+        // adbd on Android 6.0 and older sends no features field at all, e.g.
+        // "device::ro.product.name=rk3188;ro.product.model=rk3188;ro.product.device=rk3188;".
+        // That means "no optional features", so callers fall back (e.g. pm instead of cmd).
         private fun parseConnectionString(connectionString: String): ConnectionString {
             val keyValues = connectionString.substringAfter("device::")
                     .split(";")
                     .map { it.split("=") }
                     .mapNotNull { if (it.size != 2) null else it[0] to it[1] }
                     .toMap()
-            if ("features" !in keyValues) throw AdbConnectException("Failed to parse features from connection string: $connectionString")
-            val features = keyValues.getValue("features").split(",").toSet()
+            val features = keyValues["features"]
+                    ?.split(",")
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: emptySet()
             return ConnectionString(features)
         }
     }
